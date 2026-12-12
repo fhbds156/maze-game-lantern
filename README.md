@@ -18,11 +18,25 @@ and throws you back. The **map fills in as you explore**, marking the key
 and the gate once their ground is known. Every run is timed, stepped and
 scored, with bonuses for leftover oil and beating par.
 
+Chain pickups into a **combo** — each gem, flask or key inside the window
+multiplies the next one's score up to ×5. From level 2, **spike traps**
+rise and fall on a visible cycle in the corridors, and a **portal pair**
+links two far corners of the maze for a bold shortcut home. Clear a level
+beautifully to earn **medals** — Flawless (untouched), Treasure (every
+gem), Swift (under par), Cartographer (90% of the map) — each worth bonus
+points on the clear panel. Pick a **difficulty** on the title screen
+(Calm / Standard / Hungry, the last paying score ×1.5), or press **Y** for
+the **daily maze**: one seed for every keeper, all day. A red edge arrow
+warns of hunting wardens off-screen, and the lantern vignette pulses as
+the oil gutters.
+
 ## How to play
 
 - **WASD / arrow keys** — move (smooth, slide along walls)
 - **Mouse click** — pathfind and walk to that corridor (dotted route preview)
 - **Touch swipe** — set a heading; tap to walk there
+- **1 / 2 / 3** on the title — Calm / Standard / Hungry difficulty
+- **Y** on the title — today's daily maze
 - **P** pause · **R** restart level · **M** mute
 
 Levels cycle through five depths — Mossgate, Emberhall, Frostvault,
@@ -40,7 +54,7 @@ node serve.ts        # then open http://localhost:8080
 ```
 
 Screenshot scenes (real rules, pathfinding autopilot, fixed seed):
-`?shot=play&seed=7`, `?shot=title&seed=7`, `?shot=deep&seed=7`,
+`?shot=play&seed=9`, `?shot=title&seed=7`, `?shot=deep&seed=20`,
 `?shot=clear&seed=7` — see `shots.json`.
 
 ## Hand it in (make.fun)
@@ -58,7 +72,7 @@ writes `dossier.json` with the kit's `vendor/makefun-game.ts`.
   - `config.js` — tuning, palettes, level recipes
   - `random.js` — seeded RNG (same seed, same maze)
   - `maze.js` — generation (backtracker + braiding), BFS pathfinding
-  - `world.js` — the rules: oil, wardens, pickups, scoring
+  - `world.js` — the rules: oil, wardens, pickups, combos, traps, portals, medals, scoring
   - `render.js` — canvas drawing: lantern darkness, minimap, HUD, screens
   - `input.js` — keyboard / mouse / touch
   - `audio.js` — procedural WebAudio sound

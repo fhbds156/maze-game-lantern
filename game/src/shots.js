@@ -6,7 +6,7 @@
 import { STEP } from './config.js';
 import { findPath } from './maze.js';
 import { SCREEN } from './render.js';
-import { createWorld, nextLevel } from './world.js';
+import { createWorld, nextLevel, portalCells } from './world.js';
 
 /** Walk the keeper along the shortest path to a cell; returns steps taken. */
 function walkTo(world, target, maxSteps) {
@@ -16,7 +16,7 @@ function walkTo(world, target, maxSteps) {
     const path = findPath(
       world.state.maze,
       Math.floor(player.x), Math.floor(player.y),
-      target.x, target.y,
+      target.x, target.y, portalCells(world.state),
     );
     if (!path || path.length === 0) break;
     const node = path[0];
@@ -35,9 +35,26 @@ function walkToward(world, target, seconds) {
   return walkTo(world, target, Math.floor(seconds / STEP));
 }
 
-/** Visit the nearest untaken gems, one after another. */
+/** Visit the nearest untaken gems, one after another, refuelling on the
+ *  way when the oil runs low — as a real keeper would. */
 function tourGems(world, count) {
   for (let i = 0; i < count; i += 1) {
+    if (world.state.oil < 42) {
+      const player = world.state.player;
+      let flask = null;
+      let flaskLength = Infinity;
+      for (const candidate of world.state.flasks) {
+        if (candidate.taken) continue;
+        const path = findPath(
+          world.state.maze,
+          Math.floor(player.x), Math.floor(player.y),
+          Math.floor(candidate.x), Math.floor(candidate.y),
+          portalCells(world.state),
+        );
+        if (path && path.length < flaskLength) { flaskLength = path.length; flask = candidate; }
+      }
+      if (flask) walkTo(world, { x: Math.floor(flask.x), y: Math.floor(flask.y) }, 60 * 45);
+    }
     const player = world.state.player;
     let best = null;
     let bestLength = Infinity;
@@ -46,7 +63,7 @@ function tourGems(world, count) {
       const path = findPath(
         world.state.maze,
         Math.floor(player.x), Math.floor(player.y),
-        Math.floor(gem.x), Math.floor(gem.y),
+        Math.floor(gem.x), Math.floor(gem.y), portalCells(world.state),
       );
       if (path && path.length < bestLength) { bestLength = path.length; best = gem; }
     }
@@ -62,42 +79,64 @@ function tourGems(world, count) {
 export function stageShot(name, seed) {
   const world = createWorld(seed);
   let screen = SCREEN.play;
+  let pathPreview = [];
 
   if (name === 'title') {
-    // A few steps into level 1, lantern lit, behind the title.
-    walkToward(world, world.state.key.cell, 2.4);
+    // A real run's opening behind the title: a gem pocketed, corridors
+    // explored, the lantern lit — the maze sells itself through the glass.
+    tourGems(world, 1);
+    walkToward(world, world.state.key.cell, 5);
     screen = SCREEN.title;
   } else if (name === 'deep') {
-    // Down to level 5 the honest way is long; start there directly, then
-    // tour the dead ends until the oil runs low and wardens close in.
-    world.startLevel(5, { score: 1840, gemsTotal: 11, timeTotal: 212 });
-    tourGems(world, 3);
-    walkToward(world, world.state.key.cell, 16);
+    // Level 9, Violetdeep: seven wardens, spike traps, a portal pair, and
+    // oil running thin. Tour the dead ends, then run for the key.
+    world.startLevel(9, { score: 5240, gemsTotal: 31, timeTotal: 640 });
+    tourGems(world, 4);
+    walkToward(world, world.state.key.cell, 20);
     screen = SCREEN.play;
   } else if (name === 'clear') {
-    // Finish level 2 for real: gems, key, gate, bonus panel.
+    // Finish level 2 beautifully: every gem, then key, then gate — the
+    // medal row on the panel is earned, not staged.
     world.startLevel(2, { score: 640, gemsTotal: 4, timeTotal: 74 });
-    tourGems(world, 2);
+    tourGems(world, world.state.gems.length);
     walkTo(world, world.state.key.cell, 60 * 60);
     walkTo(world, world.state.gate, 60 * 60);
     screen = SCREEN.clear;
   } else {
-    // The cover: mid-run on level 3, key in hand, gate ahead, map half lit.
+    // The cover: mid-run on level 3, key in hand, a fresh gem still
+    // chaining the combo, wardens closing, the glowing gate in frame.
     world.startLevel(3, { score: 1210, gemsTotal: 8, timeTotal: 138 });
     tourGems(world, 2);
     walkTo(world, world.state.key.cell, 60 * 60);
-    // Stop with the glowing gate in frame, a few corridors still to run.
+    // One last gem — the one nearest the gate — so the combo is still
+    // burning in the frame as the keeper closes on the exit.
+    let lastGem = null;
+    let lastGemDist = Infinity;
+    for (const gem of world.state.gems) {
+      if (gem.taken) continue;
+      const dist = Math.hypot(gem.x - world.state.gate.x - 0.5, gem.y - world.state.gate.y - 0.5);
+      if (dist < lastGemDist) { lastGemDist = dist; lastGem = gem; }
+    }
+    if (lastGem) walkTo(world, { x: Math.floor(lastGem.x), y: Math.floor(lastGem.y) }, 60 * 45);
+    // Stop with the gate arch itself in frame, a few corridors still to run.
     for (let i = 0; i < 60 * 40; i += 1) {
       const player = world.state.player;
       const gateDist = Math.hypot(world.state.gate.x + 0.5 - player.x, world.state.gate.y + 0.5 - player.y);
-      if (gateDist <= 4.4 || world.state.cleared || world.state.over) break;
+      if (gateDist <= 3.4 || world.state.cleared || world.state.over) break;
       walkToward(world, world.state.gate, STEP);
     }
     screen = SCREEN.play;
+    // The dotted click-to-move route to the gate, as a player would see it.
+    const player = world.state.player;
+    pathPreview = findPath(
+      world.state.maze,
+      Math.floor(player.x), Math.floor(player.y),
+      world.state.gate.x, world.state.gate.y, portalCells(world.state),
+    ) || [];
   }
 
   const player = world.state.player;
-  return { world, screen, camera: { x: player.x, y: player.y } };
+  return { world, screen, camera: { x: player.x, y: player.y }, pathPreview };
 }
 
 export { nextLevel };

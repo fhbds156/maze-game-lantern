@@ -114,6 +114,22 @@ export function playEvents(events, EVENT) {
     });
   }
   if (events & EVENT.unlock) tone({ from: 196, to: 147, type: 'square', seconds: 0.16, gain: 0.06 });
+  if (events & EVENT.combo) {
+    tone({ from: 1568, to: 2093, type: 'sine', seconds: 0.14, gain: 0.09 });
+    tone({ from: 3136, seconds: 0.1, gain: 0.04, delay: 0.05 });
+  }
+  if (events & EVENT.trap) {
+    // A metallic clank and a hiss of burned oil.
+    tone({ from: 2400, to: 900, type: 'square', seconds: 0.09, gain: 0.05 });
+    noise({ seconds: 0.22, gain: 0.12, frequency: 2600 });
+    tone({ from: 330, to: 165, type: 'sawtooth', seconds: 0.2, gain: 0.1, delay: 0.03 });
+  }
+  if (events & EVENT.portal) {
+    // A rising shimmer that folds back down: through the ring.
+    tone({ from: 440, to: 1760, type: 'sine', seconds: 0.34, gain: 0.12 });
+    tone({ from: 1760, to: 660, type: 'sine', seconds: 0.3, gain: 0.1, delay: 0.2 });
+    noise({ seconds: 0.4, gain: 0.04, frequency: 3200 });
+  }
   if (events & EVENT.hurt) {
     tone({ from: 220, to: 82, type: 'sawtooth', seconds: 0.32, gain: 0.16 });
     noise({ seconds: 0.2, gain: 0.14, frequency: 420 });

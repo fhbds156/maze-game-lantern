@@ -3,12 +3,14 @@
 // pause), best-score keeping, and the ?shot= screenshot scenes.
 
 import { playConfirm, playEvents, toggleMute, wakeAudio } from './audio.js';
-import { BEST_KEY, CELL, FIELD, STEP } from './config.js';
+import {
+  BEST_DEPTH_KEY, BEST_KEY, CELL, DIFFICULTIES, DIFFICULTY_KEY, FIELD, STEP,
+} from './config.js';
 import { createInput } from './input.js';
 import { findPath } from './maze.js';
-import { SCREEN, drawFrame } from './render.js';
+import { SCREEN, TITLE_LAYOUT, drawFrame } from './render.js';
 import { stageShot } from './shots.js';
-import { EVENT, createWorld, nextLevel, objectiveText } from './world.js';
+import { EVENT, createWorld, nextLevel, objectiveText, portalCells } from './world.js';
 
 const canvas = document.getElementById('game');
 const statusLine = document.getElementById('status');
@@ -26,8 +28,26 @@ function loadBest() {
 function saveBest(score) {
   try { window.localStorage.setItem(BEST_KEY, String(score)); } catch { /* private mode */ }
 }
+function loadBestDepth() {
+  try { return Number(window.localStorage.getItem(BEST_DEPTH_KEY)) || 0; } catch { return 0; }
+}
+function loadDifficulty() {
+  try {
+    const saved = window.localStorage.getItem(DIFFICULTY_KEY);
+    return DIFFICULTIES.some((d) => d.id === saved) ? saved : 'standard';
+  } catch { return 'standard'; }
+}
+
+/** Today's daily seed: the same maze for every keeper, all day. */
+function dailySeed() {
+  const now = new Date();
+  const stamp = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  return { seed: stamp, label: `#${stamp}` };
+}
 
 let best = loadBest();
+let bestDepth = loadBestDepth();
+let difficulty = loadDifficulty();
 let world;
 let screen;
 let camera;
@@ -38,12 +58,19 @@ function snapCameraToPlayer() {
   camera = { x: world.state.player.x, y: world.state.player.y };
 }
 
-function newRun() {
-  const seed = Math.floor(Math.random() * 1_000_000_000) + 1;
-  world = createWorld(seed);
+function newRun(seed) {
+  const runSeed = seed || Math.floor(Math.random() * 1_000_000_000) + 1;
+  world = createWorld(runSeed, difficulty);
   levelStartCarry = { score: 0, gemsTotal: 0, timeTotal: 0 };
   clickPath = [];
   snapCameraToPlayer();
+}
+
+function setDifficulty(id) {
+  difficulty = id;
+  try { window.localStorage.setItem(DIFFICULTY_KEY, id); } catch { /* private mode */ }
+  // The maze behind the title re-lights at the new pace.
+  if (screen === SCREEN.title) newRun(world.seed);
 }
 
 function restartLevel() {
@@ -89,10 +116,38 @@ const input = createInput(canvas, {
       restartLevel();
     } else if (action === 'mute') {
       toggleMute();
+    } else if (action.startsWith('difficulty:') && screen === SCREEN.title) {
+      setDifficulty(DIFFICULTIES[Number(action.slice('difficulty:'.length))].id);
+      playConfirm();
+    } else if (action === 'daily' && screen === SCREEN.title) {
+      playConfirm();
+      newRun(dailySeed().seed);
+      screen = SCREEN.play;
     }
   },
   onClick(nx, ny) {
     wakeAudio();
+    if (screen === SCREEN.title) {
+      // Difficulty chips and the daily banner first; anywhere else, enter.
+      const px = nx * FIELD.width;
+      const py = ny * FIELD.height;
+      const inside = (rect) => px >= rect.x && px <= rect.x + rect.w
+        && py >= rect.y && py <= rect.y + rect.h;
+      const chipIndex = TITLE_LAYOUT.chips.findIndex(inside);
+      if (chipIndex >= 0) {
+        setDifficulty(DIFFICULTIES[chipIndex].id);
+        playConfirm();
+        return;
+      }
+      if (inside(TITLE_LAYOUT.daily)) {
+        playConfirm();
+        newRun(dailySeed().seed);
+        screen = SCREEN.play;
+        return;
+      }
+      confirm();
+      return;
+    }
     if (screen !== SCREEN.play) { confirm(); return; }
     // Screen point to maze cell, through the same camera the renderer uses.
     const worldX = camera.x + (nx * FIELD.width - FIELD.width / 2) / CELL;
@@ -102,7 +157,10 @@ const input = createInput(canvas, {
       y: Math.min(world.state.recipe.rows - 1, Math.max(0, Math.floor(worldY))),
     };
     const player = world.state.player;
-    const path = findPath(world.state.maze, Math.floor(player.x), Math.floor(player.y), target.x, target.y);
+    const path = findPath(
+      world.state.maze, Math.floor(player.x), Math.floor(player.y),
+      target.x, target.y, portalCells(world.state),
+    );
     if (path && path.length > 0) {
       clickPath = path;
       input.clearSwipe();
@@ -147,7 +205,12 @@ if (shotName) {
   screen = staged.screen;
   camera = staged.camera;
   best = Math.max(best, 2480);
-  drawFrame(ctx, world, { screen, camera, now: 12.34, best, pathPreview: [] });
+  bestDepth = Math.max(bestDepth, 6);
+  difficulty = world.difficulty.id;
+  drawFrame(ctx, world, {
+    screen, camera, now: 12.34, best, bestDepth, difficulty,
+    dailyLabel: dailySeed().label, pathPreview: staged.pathPreview || [],
+  });
 } else {
   newRun();
   screen = SCREEN.title;
@@ -160,8 +223,18 @@ if (shotName) {
     while (accumulator >= STEP) {
       accumulator -= STEP;
       if (screen === SCREEN.play) {
-        const events = world.step(STEP, currentInput());
+        // Hit-stop: a warden's touch or a spike prick briefly slows time.
+        let stepDt = STEP;
+        if (world.state.hitStop > 0) {
+          world.state.hitStop = Math.max(0, world.state.hitStop - STEP);
+          stepDt = STEP * 0.22;
+        }
+        const events = world.step(stepDt, currentInput());
         playEvents(events, EVENT);
+        if (world.level > bestDepth) {
+          bestDepth = world.level;
+          try { window.localStorage.setItem(BEST_DEPTH_KEY, String(bestDepth)); } catch { /* private mode */ }
+        }
         if (world.state.cleared) {
           screen = SCREEN.clear;
           clickPath = [];
@@ -182,7 +255,10 @@ if (shotName) {
     const targetX = player.x + player.facing * 0.35;
     camera.x += (targetX - camera.x) * 0.08;
     camera.y += (player.y - camera.y) * 0.08;
-    drawFrame(ctx, world, { screen, camera, now, best, pathPreview: clickPath });
+    drawFrame(ctx, world, {
+      screen, camera, now, best, bestDepth, difficulty,
+      dailyLabel: dailySeed().label, pathPreview: clickPath,
+    });
     announce(now);
     window.requestAnimationFrame(frame);
   };

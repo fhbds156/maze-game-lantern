@@ -3,10 +3,12 @@
 // fills cell by cell as you walk, and the HUD counts time, steps, oil, gems
 // and score — everything the run is judged by, readable at a glance.
 
-import { CELL, DISPLAY_FONT, FIELD, FONT, OIL, PALETTE, themeForLevel } from './config.js';
+import {
+  CELL, COMBO, DIFFICULTIES, DISPLAY_FONT, FIELD, FONT, OIL, PALETTE, themeForLevel,
+} from './config.js';
 import { EAST, NORTH, SOUTH, WEST, cellIndex } from './maze.js';
 import { cellHash } from './random.js';
-import { lanternRadius, objectiveText } from './world.js';
+import { lanternRadius, objectiveText, trapRise } from './world.js';
 
 export const SCREEN = { title: 'title', play: 'play', clear: 'clear', over: 'over', pause: 'pause' };
 
@@ -63,6 +65,8 @@ export function drawFrame(ctx, world, view) {
   ctx.save();
   ctx.translate(shakeX, shakeY);
   drawFloor(ctx, state, theme, camera);
+  drawTraps(ctx, state, camera, view.now);
+  drawPortals(ctx, state, camera, view.now);
   drawGate(ctx, state, theme, camera, view.now);
   drawPickups(ctx, state, camera, view.now);
   drawPathPreview(ctx, view, camera);
@@ -73,6 +77,7 @@ export function drawFrame(ctx, world, view) {
 
   drawDarkness(ctx, world, camera, view.now);
   drawFloaters(ctx, state, camera);
+  if (view.screen === SCREEN.play) drawDangerCues(ctx, world, camera, view.now);
   if (state.hurtFlash > 0) {
     const gradient = ctx.createRadialGradient(640, 360, 240, 640, 360, 760);
     gradient.addColorStop(0, 'rgba(255,60,40,0)');
@@ -176,6 +181,135 @@ function drawFloor(ctx, state, theme, camera) {
   }
 }
 
+/** Spike traps: a riveted floor plate whose spikes slide up on a cycle.
+ *  Raised steel glints warning-red at the tips; sunken, only holes show. */
+function drawTraps(ctx, state, camera, now) {
+  for (const trap of state.traps) {
+    const p = toScreen(camera, trap.x, trap.y);
+    if (p.x < -CELL || p.y < -CELL || p.x > FIELD.width + CELL || p.y > FIELD.height + CELL) continue;
+    const rise = trapRise(state, trap);
+    // The plate.
+    ctx.fillStyle = '#2c3038';
+    roundRect(ctx, p.x - 24, p.y - 24, 48, 48, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,214,140,0.28)';
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, p.x - 24, p.y - 24, 48, 48, 7); ctx.stroke();
+    ctx.fillStyle = '#454c59';
+    for (const [rx, ry] of [[-18, -18], [18, -18], [-18, 18], [18, 18]]) {
+      ctx.beginPath(); ctx.arc(p.x + rx, p.y + ry, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
+    // Nine spikes in a 3x3 bed.
+    for (let gy = -1; gy <= 1; gy += 1) {
+      for (let gx = -1; gx <= 1; gx += 1) {
+        const sx = p.x + gx * 14;
+        const sy = p.y + gy * 14 + 6;
+        const height = 4 + rise * 17;
+        ctx.fillStyle = '#12151c';
+        ctx.beginPath(); ctx.ellipse(sx, sy + 2, 4.6, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+        if (rise > 0.03) {
+          const steel = ctx.createLinearGradient(sx, sy - height, sx, sy);
+          steel.addColorStop(0, rise > 0.9 ? '#ffb3a0' : '#cfd8e6');
+          steel.addColorStop(1, '#5a6474');
+          ctx.fillStyle = steel;
+          ctx.beginPath();
+          ctx.moveTo(sx - 4.4, sy + 2);
+          ctx.lineTo(sx, sy - height);
+          ctx.lineTo(sx + 4.4, sy + 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+    if (rise > 0.9) {
+      // Warning glint while the spikes are fully up.
+      const glint = 0.35 + Math.sin(now * 6 + trap.phase * 4) * 0.2;
+      ctx.fillStyle = `rgba(255,93,93,${glint})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y - 14, 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+/** Portal rings: twin violet swirls, runes orbiting, light pooling below. */
+function drawPortals(ctx, state, camera, now) {
+  for (const portal of state.portals) {
+    const p = toScreen(camera, portal.x, portal.y);
+    if (p.x < -CELL * 2 || p.y < -CELL * 2 || p.x > FIELD.width + CELL * 2 || p.y > FIELD.height + CELL * 2) continue;
+    const pulse = 0.8 + Math.sin(now * 3 + portal.phase) * 0.2;
+    const glow = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, CELL * 1.25);
+    glow.addColorStop(0, `rgba(190,140,255,${0.5 * pulse})`);
+    glow.addColorStop(1, 'rgba(150,100,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(p.x - CELL * 1.25, p.y - CELL * 1.25, CELL * 2.5, CELL * 2.5);
+    // Swirling rings, counter-rotating.
+    for (const [radius, width, speed, alpha] of [[24, 5, 1.7, 0.95], [16.5, 4, -2.6, 0.8], [9.5, 3.4, 3.8, 0.9]]) {
+      ctx.strokeStyle = `rgba(211,166,255,${alpha})`;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      for (let arc = 0; arc < 3; arc += 1) {
+        const start = now * speed + portal.phase + (arc * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius, start, start + 1.55);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = 'rgba(243,230,255,0.95)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 4.6, 0, Math.PI * 2); ctx.fill();
+    // Orbiting rune sparks.
+    ctx.fillStyle = '#e3c2ff';
+    for (let i = 0; i < 5; i += 1) {
+      const angle = now * 2.2 + portal.phase + (i * Math.PI * 2) / 5;
+      ctx.beginPath();
+      ctx.arc(p.x + Math.cos(angle) * 29, p.y + Math.sin(angle) * 29, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/**
+ * Danger cues over the darkness: a guttering-flame vignette when the oil
+ * runs low, and a red edge arrow pointing at the nearest hunting warden
+ * so an off-screen hunter is never a surprise.
+ */
+function drawDangerCues(ctx, world, camera, now) {
+  const state = world.state;
+  if (state.oil < OIL.lowWarning && !state.cleared && !state.over) {
+    const pulse = 0.16 + Math.sin(now * 5.2) * 0.07;
+    const vignette = ctx.createRadialGradient(640, 360, 250, 640, 360, 780);
+    vignette.addColorStop(0, 'rgba(120,20,10,0)');
+    vignette.addColorStop(1, `rgba(120,20,10,${pulse})`);
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  }
+  let nearest = null;
+  let nearestDist = Infinity;
+  for (const warden of state.wardens) {
+    if (!warden.hunting) continue;
+    const dist = Math.hypot(warden.x - state.player.x, warden.y - state.player.y);
+    if (dist < nearestDist) { nearestDist = dist; nearest = warden; }
+  }
+  if (!nearest) return;
+  const p = toScreen(camera, nearest.x, nearest.y);
+  const onScreen = p.x > 70 && p.x < FIELD.width - 70 && p.y > 70 && p.y < FIELD.height - 70;
+  if (onScreen) return;
+  const angle = Math.atan2(p.y - 360, p.x - 640);
+  const ex = Math.min(FIELD.width - 44, Math.max(44, 640 + Math.cos(angle) * 560));
+  const ey = Math.min(FIELD.height - 44, Math.max(44, 360 + Math.sin(angle) * 300));
+  const pulse = 0.75 + Math.sin(now * 7) * 0.25;
+  ctx.save();
+  ctx.translate(ex, ey);
+  ctx.rotate(angle);
+  ctx.fillStyle = `rgba(255,93,93,${pulse})`;
+  ctx.beginPath();
+  ctx.moveTo(17, 0); ctx.lineTo(-9, -11); ctx.lineTo(-4, 0); ctx.lineTo(-9, 11);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = `rgba(255,150,140,${pulse})`;
+  ctx.font = `700 12px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('WARDEN', ex, ey + 28);
+  ctx.textAlign = 'left';
+}
+
 /** The exit gate: a glowing arch, chained until the brass key turns. */
 function drawGate(ctx, state, theme, camera, now) {
   const p = toScreen(camera, state.gate.x + 0.5, state.gate.y + 0.5);
@@ -188,6 +322,32 @@ function drawGate(ctx, state, theme, camera, now) {
 
   const w = CELL * 0.78;
   const h = CELL * 0.96;
+  if (state.hasKey) {
+    // A beam of gate-light spearing up through the dark: the way out,
+    // visible over the walls once the key has turned.
+    const beam = ctx.createLinearGradient(p.x, p.y - h / 2 - 190, p.x, p.y);
+    beam.addColorStop(0, 'rgba(95,242,200,0)');
+    beam.addColorStop(1, `rgba(95,242,200,${0.34 * pulse})`);
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(p.x - 13, p.y - h / 2 + 8);
+    ctx.lineTo(p.x - 30, p.y - h / 2 - 190);
+    ctx.lineTo(p.x + 30, p.y - h / 2 - 190);
+    ctx.lineTo(p.x + 13, p.y - h / 2 + 8);
+    ctx.closePath();
+    ctx.fill();
+    // Motes rising inside the beam.
+    ctx.fillStyle = 'rgba(216,255,242,0.8)';
+    for (let i = 0; i < 6; i += 1) {
+      const rise = ((now * 34 + i * 37) % 170);
+      const sway = Math.sin(now * 2 + i * 1.7) * (5 + rise * 0.08);
+      ctx.globalAlpha = 0.85 * (1 - rise / 170);
+      ctx.beginPath();
+      ctx.arc(p.x + sway, p.y - h / 2 - rise, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
   // Pillars and arch.
   ctx.fillStyle = '#24313d';
   roundRect(ctx, p.x - w / 2, p.y - h / 2, 9, h, 4); ctx.fill();
@@ -335,6 +495,18 @@ function drawPathPreview(ctx, view, camera) {
 /** Wardens: floating stone masks whose eyes redden when they hunt. */
 function drawWardens(ctx, state, camera, now) {
   for (const warden of state.wardens) {
+    // Afterimage trail: violet wisps, red-tinged while hunting.
+    for (let i = warden.trail.length - 1; i >= 2; i -= 2) {
+      const ghost = warden.trail[i];
+      const gp = toScreen(camera, ghost.x, ghost.y);
+      const fade = 1 - i / warden.trail.length;
+      ctx.fillStyle = ghost.hunting
+        ? `rgba(255,93,93,${0.16 * fade})`
+        : `rgba(150,130,200,${0.13 * fade})`;
+      ctx.beginPath();
+      ctx.ellipse(gp.x, gp.y, 13 * fade + 3, 17 * fade + 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const p = toScreen(camera, warden.x, warden.y);
     const hover = Math.sin(now * 2.1 + warden.phase) * 3.5;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -680,6 +852,25 @@ function drawHud(ctx, world, theme, view) {
   ctx.fillText(objectiveText(state), 372, 201);
   ctx.textAlign = 'left';
 
+  // Combo streak chip: the multiplier and its draining window.
+  if (state.combo.count >= 2) {
+    const multiplier = Math.min(state.combo.count, COMBO.maxMultiplier);
+    const chipW = 196;
+    ctx.fillStyle = 'rgba(58,38,8,0.88)';
+    roundRect(ctx, 16, 222, chipW, 40, 12); ctx.fill();
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, 16, 222, chipW, 40, 12); ctx.stroke();
+    ctx.fillStyle = PALETTE.gold;
+    ctx.font = `800 17px ${FONT}`;
+    ctx.fillText(`Combo ×${multiplier}`, 32, 248);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    roundRect(ctx, 132, 238, 64, 7, 3.5); ctx.fill();
+    ctx.fillStyle = PALETTE.flame;
+    const comboW = 64 * Math.max(0, state.combo.timer / COMBO.windowSeconds);
+    if (comboW > 3) { roundRect(ctx, 132, 238, comboW, 7, 3.5); ctx.fill(); }
+  }
+
   drawMinimap(ctx, world, theme, view.now);
 
   // Controls hint, bottom centre, quiet.
@@ -762,6 +953,17 @@ function drawMinimap(ctx, world, theme, now) {
     const wy = Math.floor(warden.y);
     if (state.explored[wy * cols + wx] && warden.hunting) marker(wx, wy, PALETTE.danger, Math.max(2.6, cell * 0.3));
   }
+  // Explored traps prick the map in rust; portal twins glow violet.
+  for (const trap of state.traps) {
+    if (state.explored[trap.cell.y * cols + trap.cell.x]) {
+      marker(trap.cell.x, trap.cell.y, '#e07a4a', Math.max(2.2, cell * 0.24));
+    }
+  }
+  for (const portal of state.portals) {
+    if (state.explored[portal.cell.y * cols + portal.cell.x]) {
+      marker(portal.cell.x, portal.cell.y, '#d3a6ff', Math.max(3, cell * 0.34));
+    }
+  }
   // The keeper, ringed so the eye lands on it first.
   const px = x0 + state.player.x * cell;
   const py = y0 + state.player.y * cell;
@@ -785,51 +987,86 @@ function panel(ctx, w, h) {
   return { x, y };
 }
 
-/** Title over the live maze: name, promise, how to play, best run. */
+/** Title-screen click targets, shared with main.js so taps land true. */
+export const TITLE_LAYOUT = {
+  enter: { x: FIELD.width / 2 - 190, y: 398, w: 380, h: 58 },
+  chips: DIFFICULTIES.map((_, i) => ({
+    x: FIELD.width / 2 - 260 + i * 176, y: 472, w: 168, h: 40,
+  })),
+  daily: { x: FIELD.width / 2 - 190, y: 526, w: 380, h: 36 },
+};
+
+/** Title over the live maze: name, promise, difficulty, daily seed, best. */
 function drawTitle(ctx, world, theme, view) {
   const gradient = ctx.createLinearGradient(0, 0, 0, FIELD.height);
-  gradient.addColorStop(0, 'rgba(5,8,14,0.42)');
-  gradient.addColorStop(0.55, 'rgba(5,8,14,0.18)');
-  gradient.addColorStop(1, 'rgba(5,8,14,0.66)');
+  gradient.addColorStop(0, 'rgba(5,8,14,0.30)');
+  gradient.addColorStop(0.55, 'rgba(5,8,14,0.08)');
+  gradient.addColorStop(1, 'rgba(5,8,14,0.52)');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = PALETTE.gold;
   ctx.font = `700 15px ${FONT}`;
-  ctx.fillText('A  M A Z E  O F  O I L  A N D  S T O N E', FIELD.width / 2, 118);
+  ctx.fillText('A  M A Z E  O F  O I L  A N D  S T O N E', FIELD.width / 2, 104);
   ctx.font = `700 92px ${DISPLAY_FONT}`;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  ctx.fillText('Lanterndeep', FIELD.width / 2 + 3, 206);
+  ctx.fillText('Lanterndeep', FIELD.width / 2 + 3, 192);
   ctx.fillStyle = PALETTE.text;
-  ctx.fillText('Lanterndeep', FIELD.width / 2, 202);
+  ctx.fillText('Lanterndeep', FIELD.width / 2, 188);
   ctx.font = `italic 600 21px ${DISPLAY_FONT}`;
   ctx.fillStyle = theme.accent;
-  ctx.fillText('Find the brass key. Feed the flame. Outrun the wardens.', FIELD.width / 2, 242);
+  ctx.fillText('Find the brass key. Feed the flame. Outrun the wardens.', FIELD.width / 2, 228);
 
   const lines = [
     'Every level is a fresh maze, bigger and hungrier than the last.',
-    'Your oil is your clock and your light: wrong turns burn both.',
-    'Gems hide in dead ends. Wardens hunt the smell of your flame.',
+    'Chain gems into combos, dodge spike traps, slip through portal rings.',
+    'Clear beautifully for medals: Flawless, Treasure, Swift, Cartographer.',
   ];
   ctx.font = `600 17px ${FONT}`;
   ctx.fillStyle = PALETTE.text;
-  lines.forEach((line, i) => ctx.fillText(line, FIELD.width / 2, 296 + i * 27));
+  lines.forEach((line, i) => ctx.fillText(line, FIELD.width / 2, 272 + i * 27));
 
   const pulse = 0.82 + Math.sin(view.now * 3.2) * 0.18;
   ctx.fillStyle = `rgba(255,214,110,${pulse})`;
-  roundRect(ctx, FIELD.width / 2 - 190, 398, 380, 58, 16); ctx.fill();
+  roundRect(ctx, TITLE_LAYOUT.enter.x, TITLE_LAYOUT.enter.y, TITLE_LAYOUT.enter.w, TITLE_LAYOUT.enter.h, 16); ctx.fill();
   ctx.fillStyle = '#2a1d05';
   ctx.font = `800 22px ${FONT}`;
-  ctx.fillText('▶  Enter the maze', FIELD.width / 2, 435);
+  ctx.fillText('▶  Enter the maze', FIELD.width / 2, TITLE_LAYOUT.enter.y + 37);
+
+  // Difficulty chips (keys 1/2/3 or tap): Calm, Standard, Hungry.
+  DIFFICULTIES.forEach((difficulty, i) => {
+    const chip = TITLE_LAYOUT.chips[i];
+    const selected = view.difficulty === difficulty.id;
+    ctx.fillStyle = selected ? 'rgba(255,214,110,0.92)' : 'rgba(10,15,24,0.72)';
+    roundRect(ctx, chip.x, chip.y, chip.w, chip.h, 12); ctx.fill();
+    ctx.strokeStyle = selected ? PALETTE.gold : PALETTE.panelEdge;
+    ctx.lineWidth = selected ? 2 : 1.2;
+    roundRect(ctx, chip.x, chip.y, chip.w, chip.h, 12); ctx.stroke();
+    ctx.fillStyle = selected ? '#2a1d05' : PALETTE.text;
+    ctx.font = `800 16px ${FONT}`;
+    const suffix = difficulty.id === 'hungry' ? ' · score ×1.5' : '';
+    ctx.fillText(`${i + 1} ${difficulty.label}${suffix}`, chip.x + chip.w / 2, chip.y + 26);
+  });
+
+  // The daily maze: one seed for everyone, today only.
+  ctx.fillStyle = 'rgba(10,15,24,0.72)';
+  roundRect(ctx, TITLE_LAYOUT.daily.x, TITLE_LAYOUT.daily.y, TITLE_LAYOUT.daily.w, TITLE_LAYOUT.daily.h, 12); ctx.fill();
+  ctx.strokeStyle = 'rgba(211,166,255,0.55)';
+  ctx.lineWidth = 1.2;
+  roundRect(ctx, TITLE_LAYOUT.daily.x, TITLE_LAYOUT.daily.y, TITLE_LAYOUT.daily.w, TITLE_LAYOUT.daily.h, 12); ctx.stroke();
+  ctx.fillStyle = '#e3c2ff';
+  ctx.font = `700 15px ${FONT}`;
+  ctx.fillText(`Y · Daily maze ${view.dailyLabel || ''} — same maze for everyone`, FIELD.width / 2, TITLE_LAYOUT.daily.y + 24);
+
   ctx.fillStyle = PALETTE.muted;
-  ctx.font = `600 15px ${FONT}`;
-  ctx.fillText('WASD / arrow keys move · click a corridor to walk there · swipe on touch', FIELD.width / 2, 492);
-  ctx.fillText('P pause · R restart level · M mute', FIELD.width / 2, 518);
-  if (view.best > 0) {
+  ctx.font = `600 14.5px ${FONT}`;
+  ctx.fillText('WASD / arrows move · click a corridor to walk there · swipe on touch · P pause · R restart · M mute', FIELD.width / 2, 592);
+  if (view.best > 0 || view.bestDepth > 0) {
     ctx.fillStyle = PALETTE.gold;
     ctx.font = `700 16px ${FONT}`;
-    ctx.fillText(`Best score ${view.best}`, FIELD.width / 2, 556);
+    const depth = view.bestDepth > 0 ? ` · Deepest level ${view.bestDepth}` : '';
+    ctx.fillText(`Best score ${view.best}${depth}`, FIELD.width / 2, 626);
   }
   ctx.textAlign = 'left';
 }
@@ -848,41 +1085,73 @@ function statRows(ctx, rows, centreX, startY) {
   ctx.textAlign = 'left';
 }
 
-/** Level-clear panel: the run counted, bonus by bonus. */
+/** Level-clear panel: the run counted, bonus by bonus, medals pinned. */
 function drawClearPanel(ctx, world, theme) {
   const state = world.state;
-  const bonus = state.clearBonus || { base: 0, oilBonus: 0, parBonus: 0, total: 0 };
-  const { y } = panel(ctx, 520, 478);
+  const bonus = state.clearBonus
+    || { base: 0, oilBonus: 0, parBonus: 0, medalBonus: 0, medals: [], total: 0 };
+  const { y } = panel(ctx, 540, 536);
   ctx.textAlign = 'center';
   ctx.fillStyle = PALETTE.exit;
   ctx.font = `700 44px ${DISPLAY_FONT}`;
-  ctx.fillText(`Level ${world.level} cleared`, FIELD.width / 2, y + 66);
+  ctx.fillText(`Level ${world.level} cleared`, FIELD.width / 2, y + 62);
   ctx.fillStyle = theme.accent;
   ctx.font = `italic 600 17px ${DISPLAY_FONT}`;
-  ctx.fillText('The gate sighs open, and the dark lets go.', FIELD.width / 2, y + 96);
-  statRows(ctx, [
+  ctx.fillText('The gate sighs open, and the dark lets go.', FIELD.width / 2, y + 92);
+  const rows = [
     ['Time', `${formatTime(state.time)}  (par ${formatTime(state.recipe.parSeconds)})`],
     ['Steps', String(state.steps)],
     ['Gems', `${state.gemsFound} of ${state.gems.length}`],
     ['Map explored', `${Math.round((state.exploredCount / (state.recipe.cols * state.recipe.rows)) * 100)}%`],
+    ['Best combo', state.combo.best > 1 ? `×${Math.min(state.combo.best, COMBO.maxMultiplier)} chain of ${state.combo.best}` : '—'],
     ['Clear bonus', `+${bonus.base}`],
     ['Oil left bonus', `+${bonus.oilBonus}`],
     ['Under-par bonus', `+${bonus.parBonus}`],
+    ['Medal bonus', `+${bonus.medalBonus}`],
     ['Score', String(world.score)],
-  ], FIELD.width / 2, y + 142);
+  ];
+  ctx.font = `600 17px ${FONT}`;
+  rows.forEach(([label, value], i) => {
+    const rowY = y + 128 + i * 29;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.textAlign = 'right';
+    ctx.fillText(label, FIELD.width / 2 - 14, rowY);
+    ctx.fillStyle = PALETTE.text;
+    ctx.textAlign = 'left';
+    ctx.fillText(value, FIELD.width / 2 + 14, rowY);
+  });
+  // Medal chips: earned ones shine gold, the rest wait in outline.
+  const allMedals = ['Flawless', 'Treasure', 'Swift', 'Cartographer'];
+  const earned = new Set((bonus.medals || []).map((m) => m.label));
+  const chipW = 122;
+  const startX = FIELD.width / 2 - (allMedals.length * chipW + 30) / 2;
+  allMedals.forEach((label, i) => {
+    const chipX = startX + i * (chipW + 10);
+    const chipY = y + 428;
+    const has = earned.has(label);
+    ctx.fillStyle = has ? 'rgba(255,214,110,0.92)' : 'rgba(255,255,255,0.05)';
+    roundRect(ctx, chipX, chipY, chipW, 34, 17); ctx.fill();
+    ctx.strokeStyle = has ? PALETTE.gold : 'rgba(169,180,196,0.4)';
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, chipX, chipY, chipW, 34, 17); ctx.stroke();
+    ctx.fillStyle = has ? '#2a1d05' : PALETTE.muted;
+    ctx.font = `800 14px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(`${has ? '★' : '☆'} ${label}`, chipX + chipW / 2, chipY + 22);
+  });
   ctx.fillStyle = PALETTE.gold;
-  roundRect(ctx, FIELD.width / 2 - 170, y + 398, 340, 50, 14); ctx.fill();
+  roundRect(ctx, FIELD.width / 2 - 170, y + 474, 340, 48, 14); ctx.fill();
   ctx.fillStyle = '#2a1d05';
   ctx.font = `800 19px ${FONT}`;
   ctx.textAlign = 'center';
-  ctx.fillText(`Descend to level ${world.level + 1}  ▶`, FIELD.width / 2, y + 430);
+  ctx.fillText(`Descend to level ${world.level + 1}  ▶`, FIELD.width / 2, y + 505);
   ctx.textAlign = 'left';
 }
 
 /** Game-over panel: the flame is out, the run is counted. */
 function drawOverPanel(ctx, world, theme) {
   const state = world.state;
-  const { y } = panel(ctx, 520, 400);
+  const { y } = panel(ctx, 520, 436);
   ctx.textAlign = 'center';
   ctx.fillStyle = PALETTE.danger;
   ctx.font = `700 46px ${DISPLAY_FONT}`;
@@ -896,14 +1165,15 @@ function drawOverPanel(ctx, world, theme) {
     ['Gems gathered', String(world.gemsTotal)],
     ['Total time', formatTime(world.timeTotal)],
     ['Steps this level', String(state.steps)],
+    ['Best combo', state.combo.best > 1 ? `chain of ${state.combo.best}` : '—'],
     ['Map explored', `${Math.round((state.exploredCount / (state.recipe.cols * state.recipe.rows)) * 100)}%`],
   ], FIELD.width / 2, y + 146);
   ctx.fillStyle = PALETTE.gold;
-  roundRect(ctx, FIELD.width / 2 - 160, y + 322, 320, 50, 14); ctx.fill();
+  roundRect(ctx, FIELD.width / 2 - 160, y + 360, 320, 50, 14); ctx.fill();
   ctx.fillStyle = '#2a1d05';
   ctx.font = `800 19px ${FONT}`;
   ctx.textAlign = 'center';
-  ctx.fillText('Light a new lantern  ▶', FIELD.width / 2, y + 354);
+  ctx.fillText('Light a new lantern  ▶', FIELD.width / 2, y + 392);
   ctx.textAlign = 'left';
 }
 

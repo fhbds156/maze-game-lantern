@@ -87,8 +87,10 @@ export function generateMaze(cols, rows, rng, braid = 0.12) {
 /**
  * Breadth-first distances from (sx, sy) to every reachable cell.
  * Returns { dist: Int32Array (-1 = unreachable), prev: Int32Array }.
+ * `blocked` is an optional Set of cell indices never entered (portal
+ * rings: pathfinding routes around them, only feet may use them).
  */
-export function bfsDistances(maze, sx, sy) {
+export function bfsDistances(maze, sx, sy, blocked = null) {
   const dist = new Int32Array(maze.cols * maze.rows).fill(-1);
   const prev = new Int32Array(maze.cols * maze.rows).fill(-1);
   const queue = [cellIndex(maze, sx, sy)];
@@ -100,6 +102,7 @@ export function bfsDistances(maze, sx, sy) {
     for (const next of openNeighbours(maze, x, y)) {
       const ni = cellIndex(maze, next.x, next.y);
       if (dist[ni] !== -1) continue;
+      if (blocked && blocked.has(ni)) continue;
       dist[ni] = dist[index] + 1;
       prev[ni] = index;
       queue.push(ni);
@@ -108,10 +111,16 @@ export function bfsDistances(maze, sx, sy) {
   return { dist, prev };
 }
 
-/** Shortest cell path from (sx, sy) to (tx, ty), start excluded, target last. */
-export function findPath(maze, sx, sy, tx, ty) {
+/** Shortest cell path from (sx, sy) to (tx, ty), start excluded, target last.
+ *  Blocked cells are routed around, unless the target itself is blocked. */
+export function findPath(maze, sx, sy, tx, ty, blocked = null) {
   if (sx === tx && sy === ty) return [];
-  const { dist, prev } = bfsDistances(maze, sx, sy);
+  let effectiveBlocked = blocked;
+  if (blocked && blocked.has(cellIndex(maze, tx, ty))) {
+    effectiveBlocked = new Set(blocked);
+    effectiveBlocked.delete(cellIndex(maze, tx, ty));
+  }
+  const { dist, prev } = bfsDistances(maze, sx, sy, effectiveBlocked);
   let index = cellIndex(maze, tx, ty);
   if (dist[index] === -1) return null;
   const path = [];

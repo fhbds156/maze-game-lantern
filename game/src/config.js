@@ -18,9 +18,9 @@ export const PLAYER = {
 
 export const OIL = {
   start: 100,
-  drainPerSecond: 0.62, // plus a little more every level
-  drainPerLevel: 0.045,
-  flask: 38, // oil one flask restores
+  drainPerSecond: 0.56, // plus a little more every level
+  drainPerLevel: 0.04,
+  flask: 42, // oil one flask restores
   wardenTouch: 9, // oil a warden's touch burns away
   lowWarning: 24, // below this the lantern gutters and the bar pulses
 };
@@ -32,7 +32,39 @@ export const SCORE = {
   levelClear: 500,
   oilBonusPerPoint: 4, // leftover oil, converted on clearing a level
   parBonusPerSecond: 6, // seconds under par, converted on clearing a level
+  medal: 150, // each medal earned on a clear (flawless, treasure, swift, map)
 };
+
+/** Pickup streaks: chain gems, flasks and the key inside the window and
+ *  each link multiplies the next pickup's score, up to the cap. */
+export const COMBO = {
+  windowSeconds: 8,
+  maxMultiplier: 5,
+};
+
+/** Spike traps cycle up and down; crossing raised spikes burns oil. */
+export const TRAP = {
+  oilBurn: 6,
+  cycleSeconds: 2.6,
+  raisedSeconds: 1.15,
+  slowSeconds: 0.9, // keeper limps briefly after a prick
+};
+
+/** A paired portal ring, from level 2 down: step in, arrive at its twin. */
+export const PORTAL = {
+  cooldownSeconds: 1.6,
+};
+
+/** Title-screen difficulty: oil drain, warden pace and score in one knob. */
+export const DIFFICULTIES = [
+  { id: 'calm', label: 'Calm', drain: 0.78, wardenSpeed: 0.88, score: 1 },
+  { id: 'standard', label: 'Standard', drain: 1, wardenSpeed: 1, score: 1 },
+  { id: 'hungry', label: 'Hungry', drain: 1.28, wardenSpeed: 1.12, score: 1.5 },
+];
+
+export function difficultyById(id) {
+  return DIFFICULTIES.find((d) => d.id === id) || DIFFICULTIES[1];
+}
 
 /** How a level is sized and stocked; later levels are bigger and hungrier. */
 export function levelRecipe(level) {
@@ -45,6 +77,8 @@ export function levelRecipe(level) {
     wardens: Math.min(1 + Math.floor((level - 1) / 1), 7),
     gems: 4 + level,
     flasks: 3 + Math.floor(level / 2),
+    traps: level < 2 ? 0 : Math.min(2 + level, 9),
+    portals: level < 2 ? 0 : 1, // one linked pair per level, from level 2
     braid: 0.10 + Math.min(level, 6) * 0.015, // fraction of dead ends looped open
     parSeconds: Math.round(38 + level * 14 + cols * 0.9),
   };
@@ -110,3 +144,5 @@ export const DISPLAY_FONT = 'Georgia, "Times New Roman", serif';
 
 /** Where the best run is kept between visits (this browser only). */
 export const BEST_KEY = 'lanterndeep.best';
+export const BEST_DEPTH_KEY = 'lanterndeep.bestDepth';
+export const DIFFICULTY_KEY = 'lanterndeep.difficulty';

@@ -34,6 +34,10 @@ export function createInput(canvas, handlers) {
       handlers.onAction('restart');
     } else if (event.code === 'KeyM') {
       handlers.onAction('mute');
+    } else if (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Digit3') {
+      handlers.onAction(`difficulty:${Number(event.code.slice(-1)) - 1}`);
+    } else if (event.code === 'KeyY') {
+      handlers.onAction('daily');
     }
   });
   window.addEventListener('keyup', (event) => held.delete(event.code));
